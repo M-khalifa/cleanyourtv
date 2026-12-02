@@ -9,6 +9,7 @@ import android.content.res.Resources;
 import android.util.Log;
 
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -26,6 +27,8 @@ public class MorningQuran extends BroadcastReceiver {
     private static final int SLOT = 200;
     static final int TEST_SLOT = 201;
     private static final int KAHF_SLOT = 202;
+    private static final int[] AZAN_PRAYERS = {PrayerTimes.FAJR, PrayerTimes.DHUHR, PrayerTimes.ASR,
+            PrayerTimes.MAGHRIB, PrayerTimes.ISHA};
     static final String EXTRA_AT = "at_millis";
     static final String EXTRA_URL = "url";
     static final String EXTRA_TITLE = "title";
@@ -42,16 +45,78 @@ public class MorningQuran extends BroadcastReceiver {
         return at.isAfter(now) ? at : at.plusDays(1);
     }
 
+    /**
+     * {@code at}, or a minute after the Azan when one that {@code azanOn} (by prayer index) switches on falls in the
+     * same minute. {@code azanOn} null leaves it alone.
+     */
+    static ZonedDateTime clearOfAzan(ZonedDateTime at, Function<LocalDate, int[]> times, boolean[] azanOn, ZoneId zone) {
+        if (azanOn == null) return at;
+        LocalDate day = at.withZoneSameInstant(zone).toLocalDate();
+        int[] t = times.apply(day);
+        for (int p : AZAN_PRAYERS) {
+            if (p >= azanOn.length || !azanOn[p]) continue;
+            ZonedDateTime azan = PrayerAlerts.wallClock(day, t[p], zone);
+            if (Math.abs(Duration.between(azan, at).getSeconds()) < 60) return azan.plusSeconds(60);
+        }
+        return at;
+    }
+
+    /**
+     * The next daily recitation strictly after {@code now}, today's included when an Azan moved it past now:
+     * {@code time} each day, cleared of the Azan by {@link #clearOfAzan}.
+     */
+    static ZonedDateTime nextMorning(LocalTime time, Function<LocalDate, int[]> times, boolean[] azanOn,
+                                     ZonedDateTime now) {
+        LocalDate day = now.toLocalDate();
+        for (int d = 0; d < 3; d++, day = day.plusDays(1)) {
+            ZonedDateTime at = clearOfAzan(day.atTime(time).atZone(now.getZone()), times, azanOn, now.getZone());
+            if (at.isAfter(now)) return at;
+        }
+        throw new IllegalStateException("no recitation within three days");
+    }
+
     /** The next Friday start of Al-Kahf strictly after {@code now}: {@code minutesBefore} that day's Dhuhr. */
     static ZonedDateTime nextKahf(Function<LocalDate, int[]> times, int minutesBefore, ZonedDateTime now) {
+        return nextKahf(times, minutesBefore, now, null);
+    }
+
+    /** As above, each start cleared of the Azan by {@link #clearOfAzan}. */
+    static ZonedDateTime nextKahf(Function<LocalDate, int[]> times, int minutesBefore, ZonedDateTime now,
+                                  boolean[] azanOn) {
         LocalDate day = now.toLocalDate();
         for (int d = 0; d < 8; d++, day = day.plusDays(1)) {
             if (day.getDayOfWeek() != DayOfWeek.FRIDAY) continue;
             ZonedDateTime at = PrayerAlerts.wallClock(day, times.apply(day)[PrayerTimes.DHUHR] - minutesBefore,
                     now.getZone());
+            at = clearOfAzan(at, times, azanOn, now.getZone());
             if (at.isAfter(now)) return at;
         }
         throw new IllegalStateException("no Friday within eight days");
+    }
+
+    /** Which prayers have an Azan alarm, by prayer index. */
+    private static boolean[] azanOn(Options o) {
+        boolean[] on = new boolean[PrayerTimes.ISHA + 1];
+        for (int p : AZAN_PRAYERS) on[p] = o.azanAt(p);
+        return on;
+    }
+
+    /** The next daily recitation as schedule() and nextEvent() both see it; unshifted when the Azan times are unknown. */
+    private static ZonedDateTime nextMorning(Context c, Options o, ZonedDateTime now) {
+        LocalTime time = LocalTime.parse(o.morningTime);
+        if (o.hasLocation()) {
+            try {
+                return nextMorning(time, PrayerAlerts.times(c, now.getZone()), azanOn(o), now);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cannot clear the recitation of the Azan", e);
+            }
+        }
+        return nextAt(time, now);
+    }
+
+    /** Al-Kahf as schedule() and nextEvent() both see it. */
+    private static ZonedDateTime nextKahf(Context c, Options o, ZonedDateTime now) {
+        return nextKahf(PrayerAlerts.times(c, now.getZone()), o.kahfMinutes, now, azanOn(o));
     }
 
     static synchronized void schedule(Context c) {
@@ -61,7 +126,7 @@ public class MorningQuran extends BroadcastReceiver {
         cancel(c, SLOT);
         if (o.morning) {
             try {
-                long at = nextAt(LocalTime.parse(o.morningTime), now).toInstant().toEpochMilli();
+                long at = nextMorning(c, o, now).toInstant().toEpochMilli();
                 arm(c, SLOT, at, null, null, o.morningVolume, KIND_MORNING);
                 Log.i(TAG, "armed for " + java.time.Instant.ofEpochMilli(at));
             } catch (RuntimeException e) {
@@ -71,7 +136,7 @@ public class MorningQuran extends BroadcastReceiver {
         cancel(c, KAHF_SLOT);
         if (o.kahf && o.hasLocation()) {
             try {
-                long at = nextKahf(PrayerAlerts.times(c, now.getZone()), o.kahfMinutes, now).toInstant().toEpochMilli();
+                long at = nextKahf(c, o, now).toInstant().toEpochMilli();
                 arm(c, KAHF_SLOT, at, r.getString(R.string.kahf_url), r.getString(R.string.kahf_title),
                         o.kahfVolume, KIND_KAHF);
                 Log.i(TAG, "Al-Kahf armed for " + java.time.Instant.ofEpochMilli(at));
@@ -107,11 +172,11 @@ public class MorningQuran extends BroadcastReceiver {
         int kind = -1;
         try {
             if (o.morning) {
-                due = nextAt(LocalTime.parse(o.morningTime), now).toInstant().toEpochMilli();
+                due = nextMorning(c, o, now).toInstant().toEpochMilli();
                 kind = KIND_MORNING;
             }
             if (o.kahf && o.hasLocation()) {
-                long k = nextKahf(PrayerAlerts.times(c, now.getZone()), o.kahfMinutes, now).toInstant().toEpochMilli();
+                long k = nextKahf(c, o, now).toInstant().toEpochMilli();
                 if (due == 0 || k < due) {
                     due = k;
                     kind = KIND_KAHF;
