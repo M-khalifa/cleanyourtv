@@ -466,6 +466,14 @@
                     android:nextFocusDown="@+id/grid" />
 
                 <TextView
+                    android:id="@+id/btnCast"
+                    style="@style/TopButton"
+                    android:visibility="gone"
+                    android:text="@string/cast"
+                    android:drawableStart="@drawable/ic_cast"
+                    android:nextFocusDown="@+id/grid" />
+
+                <TextView
                     android:id="@+id/btnWifi"
                     style="@style/TopButton"
                     android:maxWidth="180dp"

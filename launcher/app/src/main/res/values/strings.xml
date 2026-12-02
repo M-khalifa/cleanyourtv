@@ -4,6 +4,7 @@
     <string name="inputs">Inputs</string>
     <string name="wifi">Wi-Fi</string>
     <string name="bluetooth">Bluetooth</string>
+    <string name="cast">Cast</string>
     <string name="next_prayer">Next prayer</string>
     <string name="weather_now">Weather</string>
     <string name="settings">Settings</string>

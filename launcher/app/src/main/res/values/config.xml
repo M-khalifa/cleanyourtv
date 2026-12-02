@@ -584,6 +584,8 @@
     </string-array>
     <!-- A round Bluetooth button after Wi-Fi in the top bar; dimmed while Bluetooth is off. -->
     <bool name="bluetooth_button">false</bool>
+    <!-- A Cast pill after Inputs in the top bar for the Miracast receiver add-on; hidden while it is not installed. -->
+    <bool name="cast_button">false</bool>
     <!-- Apps the Settings button lists under the TV's own settings (kept off the grid with hidden_apps). -->
     <string-array name="tools_apps" translatable="false">
     </string-array>

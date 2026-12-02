@@ -17,6 +17,8 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ChangedPackages;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.database.ContentObserver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -246,6 +248,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** One read of the widget's pages at a time; a turn that finds one running keeps the pages it has. */
     private final java.util.concurrent.atomic.AtomicBoolean widgetReading = new java.util.concurrent.atomic.AtomicBoolean();
     private TextView btnBluetooth;
+    /** The Cast button (cast_button), next to Inputs: starts the Miracast receiver and tints while it is on. */
+    private TextView btnCast;
+    private boolean castEnabled;
+    private ColorStateList castPlainTint, castOnTint;
+    private final ContentObserver castObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            updateCast();
+        }
+    };
+    private boolean castObserving;
+    private static final String CAST_PACKAGE = "io.github.mkhalifa.miracast";
+    private static final Uri CAST_STATE = Uri.parse("content://io.github.mkhalifa.miracast.state");
     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
     private GameDay gameDay;
     private View raceBar;
@@ -948,6 +963,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             btnBluetooth.setVisibility(View.VISIBLE);
             btnBluetooth.setOnClickListener(v -> open(systemIntent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         }
+        btnCast = findViewById(R.id.btnCast);
+        castEnabled = getResources().getBoolean(R.bool.cast_button) && !cfg.topMenu;
+        castPlainTint = btnCast.getCompoundDrawableTintList();
+        castOnTint = getColorStateList(R.color.pill_icon_online);
+        btnCast.setOnClickListener(v -> startCast());
         iconOnlyButtons = cfg.iconOnlyButtons;
         topMenu = cfg.topMenu;
         wifiIconOnly = iconOnlyButtons && cfg.wifiLabelWidth <= 0;
@@ -983,6 +1003,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             makeIconOnly((TextView) btnSettings);
         }
         if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
+        if (iconOnlyButtons || cfg.iconOnlyInputs) makeIconOnly(btnCast);
         iconOnlyVpn = vpnPill && cfg.iconOnlyVpn;
         if (iconOnlyVpn) {
             vpnPlainBackground = btnVpn.getBackground().getConstantState();
@@ -1019,8 +1040,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnLibraryTop.setOnKeyListener(pillKeys);
         for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
         btnBluetooth.setOnKeyListener(pillKeys);
+        btnCast.setOnKeyListener(pillKeys);
         if (advancedEffects) {
-            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnVpn, btnBluetooth, btnReorder, btnLibraryTop, btnSettings));
+            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnCast, btnWifi, btnVpn, btnBluetooth, btnReorder, btnLibraryTop, btnSettings));
             pills.addAll(topAppButtons);
             for (View button : pills) {
                 button.setOnFocusChangeListener((view, focused) -> view.animate()
@@ -1182,6 +1204,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         updateClockVisibility();
         clockRefresh.start();   // with timeReceiver: while Home is visible, paused or not
+        if (castEnabled && !castObserving) {
+            try {
+                getContentResolver().registerContentObserver(CAST_STATE, false, castObserver);
+                castObserving = true;
+            } catch (SecurityException e) {
+                android.util.Log.w("TvHomeCast", "cast state not observable", e);
+            }
+        }
         tileRefresh.onStart();
     }
 
@@ -1222,6 +1252,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateGreeting();
         updatePanel();
         updateWidgets();
+        updateCast();
         // Back from an app opened from its tile, focus is still on that tile, so the cinematic "Last opened" line kept
         // the time from before this launch ("2 days ago" right after opening it). Refresh it.
         if (cinematic && heroMeta != null && lastFocused >= 0 && lastFocused < adapter.appCount()) updateHeroMeta(lastFocused);
@@ -1444,6 +1475,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onStop();
         started = false;
         unregisterReceiver(timeReceiver);
+        if (castObserving) {
+            getContentResolver().unregisterContentObserver(castObserver);
+            castObserving = false;
+        }
         clockRefresh.stop();
         handler.removeCallbacks(clockCheck);
         stopped = true;
@@ -3766,6 +3801,43 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             startService(i);
         } catch (Exception e) {
+            Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean castInstalled() {
+        try {
+            getPackageManager().getPackageInfo(CAST_PACKAGE, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** Shows the Cast button only while the receiver is installed, and tints its icon while the receiver is on. */
+    private void updateCast() {
+        boolean show = castEnabled && castInstalled();
+        btnCast.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        boolean on = false;
+        try (Cursor c = getContentResolver().query(CAST_STATE, new String[]{"on"}, null, null, null)) {
+            if (c == null) {
+                android.util.Log.w("TvHomeCast", "cast state: no cursor");
+            } else if (c.moveToFirst()) {
+                on = c.getInt(c.getColumnIndexOrThrow("on")) == 1;
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("TvHomeCast", "cast state unreadable", e);
+        }
+        ColorStateList tint = on ? castOnTint : castPlainTint;
+        if (btnCast.getCompoundDrawableTintList() != tint) btnCast.setCompoundDrawableTintList(tint);
+    }
+
+    private void startCast() {
+        try {
+            startActivity(new Intent("io.github.mkhalifa.miracast.SWITCH").setPackage(CAST_PACKAGE));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            android.util.Log.w("TvHomeCast", "cast switch failed", e);
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }
     }

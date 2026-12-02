@@ -24,6 +24,8 @@
     <!-- YaOS (Yandex TV OS): HDMI, AV and the tuner all play in com.yandex.tv.live, whose activities require
          this permission (protection level normal, so it is granted at install). Ignored on other TVs. -->
     <uses-permission android:name="yandex.tv.permission.ACCESS_TV_SOURCE" />
+    <!-- The Miracast receiver add-on's signature permission: starts it and reads its state (same signing key). -->
+    <uses-permission android:name="io.github.mkhalifa.miracast.permission.CONTROL" />
 
     <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
          apps that declare a module card (docs/specs/card.md). -->
@@ -75,6 +77,9 @@
         <provider android:authorities="io.github.sumyabazar1.weather.now" />
         <!-- The Prayer Times add-on's daily times, so the widget matches its alerts. -->
         <provider android:authorities="com.majnioui.tv.prayer.times" />
+        <!-- The Miracast receiver add-on, for the Cast button (cast_button). -->
+        <package android:name="io.github.mkhalifa.miracast" />
+        <provider android:authorities="io.github.mkhalifa.miracast.state" />
     </queries>
 
     <application
