@@ -50,7 +50,7 @@ public final class HelperClient {
         Shizuku.addBinderReceivedListenerSticky(() -> {
             SessionLog.i("Shizuku binder received");
             main.post(this::bindIfAllowed);
-            SessionService.listen(ctx);
+            if (new Prefs(ctx).enabled()) SessionService.listen(ctx);
         });
         Shizuku.addBinderDeadListener(() -> {
             SessionLog.i("Shizuku binder died");
@@ -110,6 +110,10 @@ public final class HelperClient {
     /** Binds the helper when Shizuku runs and has granted us; safe to call repeatedly. */
     public void bindIfAllowed() {
         if (helper != null || binding) return;
+        if (!new Prefs(ctx).enabled()) {
+            setStatus("receiver off");
+            return;
+        }
         if (!shizukuGranted()) {
             setStatus(shizukuRunning() ? "Shizuku permission not granted" : "Shizuku not running");
             return;

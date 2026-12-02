@@ -1,5 +1,6 @@
 package io.github.mkhalifa.miracast;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -94,6 +95,7 @@ public final class SessionService extends Service implements MiceServer.Listener
         goForeground();
         Prefs prefs = new Prefs(this);
         if (ACTION_DISABLE.equals(action) || !prefs.enabled()) {
+            cancelIdle();
             stopCurrent("receiver turned off");
             stopListening();
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -107,6 +109,8 @@ public final class SessionService extends Service implements MiceServer.Listener
             int port = intent.getIntExtra("port", 7236);
             String via = intent.getStringExtra("via");
             if (source != null) beginSession(source, port, via == null ? "debug" : via, null);
+        } else {
+            armIdle(false);
         }
         return START_STICKY;
     }
@@ -118,9 +122,36 @@ public final class SessionService extends Service implements MiceServer.Listener
 
     @Override
     public void onDestroy() {
+        cancelIdle();
         stopCurrent("service destroyed");
         stopListening();
         super.onDestroy();
+    }
+
+    // ---- idle auto-off ----
+
+    private PendingIntent idleIntent() {
+        return PendingIntent.getBroadcast(this, 0, new Intent(this, IdleReceiver.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void cancelIdle() {
+        getSystemService(AlarmManager.class).cancel(idleIntent());
+    }
+
+    /** An alarm clock, not a Handler delay or exact alarm: only alarm clocks fire while the TV is in standby. */
+    private void armIdle(boolean afterSession) {
+        cancelIdle();
+        long ms = IdlePolicy.delayMs(new Prefs(this).enabled(), hasSession(), afterSession);
+        if (ms <= 0) return;
+        try {
+            PendingIntent show = PendingIntent.getActivity(this, 1, new Intent(this, SettingsActivity.class),
+                    PendingIntent.FLAG_IMMUTABLE);
+            getSystemService(AlarmManager.class).setAlarmClock(
+                    new AlarmManager.AlarmClockInfo(System.currentTimeMillis() + ms, show), idleIntent());
+        } catch (RuntimeException e) {
+            SessionLog.w("idle alarm not set", e);
+        }
     }
 
     // ---- listeners ----
@@ -185,6 +216,7 @@ public final class SessionService extends Service implements MiceServer.Listener
             }
             session.stop("restarted by a new request from the same source");
         }
+        cancelIdle();
         sessionLink = link;
         lastState = "connecting to " + source + ":" + port;
         session = new WfdSession(source, port, via, link != null ? MICE_CONNECT_MS : P2P_CONNECT_MS, this);
@@ -290,6 +322,7 @@ public final class SessionService extends Service implements MiceServer.Listener
             if (link != null) link.sendStop();
             if (ui != null) ui.onSessionEnded(reason);
             HelperClient.get(SessionService.this).setSessionActive(false);
+            armIdle(true);
             goForeground();
         });
     }

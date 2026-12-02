@@ -14,8 +14,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- Granted by the helper (appops): lets a session open the video screen from the background. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <permission
+        android:name="io.github.mkhalifa.miracast.permission.CONTROL"
+        android:protectionLevel="signature" />
+
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
 
     <application
         android:name=".App"
@@ -56,6 +65,68 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Listens on the local network for Miracast screen-cast requests (mDNS and TCP 7250)." />
         </service>
+
+        <!-- Signature-only: the home-screen launcher switches casting on and off through this. -->
+        <activity
+            android:name=".CastSwitchActivity"
+            android:exported="true"
+            android:permission="io.github.mkhalifa.miracast.permission.CONTROL"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="io.github.mkhalifa.miracast.SWITCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name=".CastStateProvider"
+            android:authorities="io.github.mkhalifa.miracast.state"
+            android:exported="true"
+            android:readPermission="io.github.mkhalifa.miracast.permission.CONTROL" />
+
+        <!-- Exported only to holders of a shell-level permission: the one-time token setup over adb. -->
+        <receiver
+            android:name=".AuthReceiver"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
+            <intent-filter>
+                <action android:name="io.github.mkhalifa.miracast.SET_SHIZUKU_AUTH" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".RebootActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:screenOrientation="landscape" />
+
+        <service
+            android:name=".MaintenanceService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Taps the system log-access dialog after the weekly maintenance reboot." />
+        </service>
+
+        <receiver android:name=".MaintenanceReceiver" android:exported="false" />
+        <receiver android:name=".IdleReceiver" android:exported="false" />
+
+        <!-- Exported only to holders of a shell-level permission: arms a maintenance reboot over adb for testing. -->
+        <receiver
+            android:name=".TestRebootReceiver"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
+            <intent-filter>
+                <action android:name="io.github.mkhalifa.miracast.TEST_REBOOT" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

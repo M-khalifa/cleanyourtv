@@ -44,8 +44,8 @@ public final class SettingsActivity extends Activity implements HelperClient.Lis
         col.addView(status);
 
         toggle = button("", v -> {
-            prefs.setEnabled(!prefs.enabled());
-            applyEnabled();
+            if (prefs.enabled()) CastSwitch.off(this, "settings", true);
+            else CastSwitch.on(this);
             refresh();
         });
         col.addView(toggle);

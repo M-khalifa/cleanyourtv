@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Miracast Receiver</string>
     <string name="channel_name">Screen casting</string>
+    <string name="maintenance_channel_name">Maintenance</string>
+    <string name="notif_maintenance">Finishing weekly maintenance reboot</string>
     <string name="notif_ready">Ready as %1$s</string>
     <string name="notif_session">Showing %1$s</string>
     <string name="connecting">Connecting to %1$s…</string>

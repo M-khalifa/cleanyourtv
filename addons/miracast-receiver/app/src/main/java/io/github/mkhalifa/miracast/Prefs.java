@@ -19,11 +19,29 @@ public final class Prefs {
     }
 
     public boolean enabled() {
-        return sp.getBoolean("enabled", true);
+        return sp.getBoolean("enabled", false);
     }
 
     public void setEnabled(boolean on) {
         sp.edit().putBoolean("enabled", on).apply();
+    }
+
+    /** Secret for Shizuku's START/STOP broadcasts; empty until set over adb. */
+    public String shizukuAuth() {
+        return sp.getString("shizuku_auth", "");
+    }
+
+    public void setShizukuAuth(String auth) {
+        sp.edit().putString("shizuku_auth", auth).apply();
+    }
+
+    /** Epoch millis when RebootActivity asked for a maintenance reboot; 0 when none is pending. */
+    public long rebootPendingAt() {
+        return sp.getLong("reboot_pending_at", 0L);
+    }
+
+    public void setRebootPendingAt(long millis) {
+        sp.edit().putLong("reboot_pending_at", millis).commit();
     }
 
     public static final String DEFAULT_NAME = "KhalifaTV";
