@@ -132,6 +132,7 @@ A new key needs one there in the same pull request.
 | `prayer_soon_minutes` | number, `config.xml` only | Minutes before the next prayer when the card stops alternating and turns orange (`60` by default). Not read from a theme |
 | `prayer_imminent_minutes` | number, `config.xml` only | Minutes before the next prayer when the card turns red (`15` by default). Not read from a theme |
 | `bluetooth_button` | bool, `config.xml` only | A round Bluetooth button after the network pill, dimmed while Bluetooth is off (`false` by default). Not read from a theme |
+| `cast_button` | bool, `config.xml` only | A round Cast button that starts the Miracast receiver add-on, shown only while the add-on is installed and enabled and tinted while it is on (`false` by default). Not read from a theme |
 | `tools_apps` | list of package names, `config.xml` only | Apps the Settings button lists under the TV's own settings; hide them from the grid with `hidden_apps`; empty by default. Not read from a theme |
 | `icon_tiles` | list of package names, `config.xml` only | Apps drawn from their icon and name instead of their banner, for banners that crop badly; empty by default. Not read from a theme |
 | `app_library_selection` | bool | OK toggles Home checkmarks in the library; checked apps first, both groups alphabetized. Hiding keeps focus on the adjacent next app (previous at the end). Requires `app_library`; `false` preserves the standard open/long-press behavior |

@@ -43,6 +43,7 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -259,7 +260,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     };
     private boolean castObserving;
+    private boolean castReading;
+    private boolean castReadAgain;
     private static final String CAST_PACKAGE = "io.github.mkhalifa.miracast";
+    private static final long CAST_QUERY_TIMEOUT_MS = 2000;
     private static final Uri CAST_STATE = Uri.parse("content://io.github.mkhalifa.miracast.state");
     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
     private GameDay gameDay;
@@ -480,6 +484,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Updates send REMOVED followed by ADDED; keep the tile until the new APK is ready.
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            if (intent.getData() != null && CAST_PACKAGE.equals(intent.getData().getSchemeSpecificPart())) {
+                updateCast();
+                if (started) observeCast();
+            }
             // In the background this only marks the tiles stale; onResume rebuilds them once.
             if (!tileRefresh.onPackagesChanged()) return;
             reloadApps(false);
@@ -1204,14 +1212,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         updateClockVisibility();
         clockRefresh.start();   // with timeReceiver: while Home is visible, paused or not
-        if (castEnabled && !castObserving) {
-            try {
-                getContentResolver().registerContentObserver(CAST_STATE, false, castObserver);
-                castObserving = true;
-            } catch (SecurityException e) {
-                android.util.Log.w("TvHomeCast", "cast state not observable", e);
-            }
-        }
+        observeCast();
         tileRefresh.onStart();
     }
 
@@ -1535,6 +1536,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (gameDay != null) gameDay.shutdown();
         widgetIo.shutdownNow();
         liveIo.shutdownNow();
+        if (castObserving) getContentResolver().unregisterContentObserver(castObserver);
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         wallpaperPlayer.close();
@@ -3805,10 +3807,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    private void observeCast() {
+        if (!castEnabled || castObserving) return;
+        try {
+            getContentResolver().registerContentObserver(CAST_STATE, false, castObserver);
+            castObserving = true;
+        } catch (SecurityException e) {
+            android.util.Log.w("TvHomeCast", "cast state not observable", e);
+        }
+    }
+
     private boolean castInstalled() {
         try {
-            getPackageManager().getPackageInfo(CAST_PACKAGE, 0);
-            return true;
+            return getPackageManager().getPackageInfo(CAST_PACKAGE, 0).applicationInfo.enabled;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
         }
@@ -3819,18 +3830,42 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         boolean show = castEnabled && castInstalled();
         btnCast.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
-        boolean on = false;
-        try (Cursor c = getContentResolver().query(CAST_STATE, new String[]{"on"}, null, null, null)) {
-            if (c == null) {
-                android.util.Log.w("TvHomeCast", "cast state: no cursor");
-            } else if (c.moveToFirst()) {
-                on = c.getInt(c.getColumnIndexOrThrow("on")) == 1;
-            }
-        } catch (RuntimeException e) {
-            android.util.Log.w("TvHomeCast", "cast state unreadable", e);
+        if (castReading) {
+            castReadAgain = true;
+            return;
         }
-        ColorStateList tint = on ? castOnTint : castPlainTint;
-        if (btnCast.getCompoundDrawableTintList() != tint) btnCast.setCompoundDrawableTintList(tint);
+        castReading = true;
+        try {
+            liveIo.execute(() -> {
+                CancellationSignal cancel = new CancellationSignal();
+                Runnable timeout = cancel::cancel;
+                handler.postDelayed(timeout, CAST_QUERY_TIMEOUT_MS);
+                boolean on = false;
+                try (Cursor c = getContentResolver().query(CAST_STATE, new String[]{"on"}, null, null, null, cancel)) {
+                    if (c == null) {
+                        android.util.Log.w("TvHomeCast", "cast state: no cursor");
+                    } else if (c.moveToFirst()) {
+                        on = c.getInt(c.getColumnIndexOrThrow("on")) == 1;
+                    }
+                } catch (RuntimeException e) {
+                    android.util.Log.w("TvHomeCast", "cast state unreadable", e);
+                } finally {
+                    handler.removeCallbacks(timeout);
+                }
+                ColorStateList tint = on ? castOnTint : castPlainTint;
+                handler.post(() -> {
+                    castReading = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (btnCast.getCompoundDrawableTintList() != tint) btnCast.setCompoundDrawableTintList(tint);
+                    if (castReadAgain) {
+                        castReadAgain = false;
+                        updateCast();
+                    }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            castReading = false;
+        }
     }
 
     private void startCast() {
