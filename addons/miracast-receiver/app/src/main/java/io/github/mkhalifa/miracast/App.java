@@ -8,5 +8,10 @@ public final class App extends Application {
     public void onCreate() {
         super.onCreate();
         HelperClient.get(this);
+        try {
+            Maintenance.armWeeklyIfMissing(this);
+        } catch (RuntimeException e) {
+            SessionLog.w("weekly maintenance arm failed", e);
+        }
     }
 }

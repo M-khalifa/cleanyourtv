@@ -23,6 +23,11 @@
         android:protectionLevel="signature" />
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <package android:name="com.gathin.tvhome" />
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
@@ -102,8 +107,6 @@
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:screenOrientation="landscape" />
 
         <service

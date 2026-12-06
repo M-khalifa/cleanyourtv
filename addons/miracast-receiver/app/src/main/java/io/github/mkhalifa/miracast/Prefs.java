@@ -40,8 +40,13 @@ public final class Prefs {
         return sp.getLong("reboot_pending_at", 0L);
     }
 
-    public void setRebootPendingAt(long millis) {
-        sp.edit().putLong("reboot_pending_at", millis).commit();
+    /** elapsedRealtime when the pending mark was written. */
+    public long rebootPendingElapsed() {
+        return sp.getLong("reboot_pending_elapsed", 0L);
+    }
+
+    public void setRebootPending(long millis, long elapsed) {
+        sp.edit().putLong("reboot_pending_at", millis).putLong("reboot_pending_elapsed", elapsed).commit();
     }
 
     public static final String DEFAULT_NAME = "KhalifaTV";

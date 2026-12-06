@@ -17,7 +17,7 @@ final class Maintenance {
     static final String EXTRA_TRIGGER = "trigger";
     static final String EXTRA_SKIP_UPTIME = "skip_uptime";
     static final long STAGE_B_DELAY_MS = 5_000;
-    static final long PENDING_WINDOW_MS = 15 * 60_000L;
+    static final long PENDING_WINDOW_MS = 30 * 60_000L;
     private static final int RC_WEEKLY = 1;
     private static final int RC_TEST = 2;
     private static final int RC_RETRY = 3;
@@ -35,6 +35,14 @@ final class Maintenance {
         SessionLog.i("maintenance reboot armed for " + next);
     }
 
+    /** Arms the weekly alarm unless one is already set. */
+    static void armWeeklyIfMissing(Context c) {
+        PendingIntent existing = PendingIntent.getBroadcast(c, RC_WEEKLY, stageAIntent(c),
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (existing != null) return;
+        armWeekly(c);
+    }
+
     /** Test hook: stage A in {@code seconds}, treating that time as the scheduled time and skipping the uptime guard. */
     static void armTest(Context c, long seconds) {
         long at = System.currentTimeMillis() + seconds * 1000;
@@ -42,8 +50,12 @@ final class Maintenance {
         SessionLog.i("maintenance reboot test armed in " + seconds + " s");
     }
 
+    private static Intent stageAIntent(Context c) {
+        return new Intent(c, MaintenanceReceiver.class).setAction(ACTION_STAGE_A);
+    }
+
     private static void armStageA(Context c, int code, long scheduledMs, long triggerMs, boolean skipUptime) {
-        Intent i = new Intent(c, MaintenanceReceiver.class).setAction(ACTION_STAGE_A)
+        Intent i = stageAIntent(c)
                 .putExtra(EXTRA_SCHEDULED, scheduledMs)
                 .putExtra(EXTRA_TRIGGER, triggerMs)
                 .putExtra(EXTRA_SKIP_UPTIME, skipUptime);
@@ -76,6 +88,11 @@ final class Maintenance {
             SessionLog.i("maintenance reboot skipped (" + skip + "): next try next week");
             return;
         }
+        armRetry(c, skip, scheduledMs, skipUptime);
+    }
+
+    /** Arms the next 30-min retry of stage A, or logs that the week is dropped when the window is over. */
+    static void armRetry(Context c, String skip, long scheduledMs, boolean skipUptime) {
         ZonedDateTime now = ZonedDateTime.now();
         ZonedDateTime scheduled = Instant.ofEpochMilli(scheduledMs).atZone(now.getZone());
         ZonedDateTime retry = RebootPlan.retry(scheduled, now);
@@ -109,8 +126,9 @@ final class Maintenance {
         Prefs prefs = new Prefs(c);
         long at = prefs.rebootPendingAt();
         if (at == 0) return false;
-        prefs.setRebootPendingAt(0);
-        boolean fresh = Math.abs(System.currentTimeMillis() - at) <= PENDING_WINDOW_MS;
+        long markElapsed = prefs.rebootPendingElapsed();
+        prefs.setRebootPending(0, 0);
+        boolean fresh = RebootPlan.pendingValid(at, System.currentTimeMillis(), markElapsed, SystemClock.elapsedRealtime());
         SessionLog.i(fresh ? "boot after maintenance reboot" : "stale maintenance reboot flag ignored");
         return fresh;
     }
