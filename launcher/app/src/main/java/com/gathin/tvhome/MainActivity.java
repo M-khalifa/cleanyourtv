@@ -262,6 +262,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean castObserving;
     private boolean castReading;
     private boolean castReadAgain;
+    private int castReadGen;
     private static final String CAST_PACKAGE = "io.github.mkhalifa.miracast";
     private static final long CAST_QUERY_TIMEOUT_MS = 2000;
     private static final Uri CAST_STATE = Uri.parse("content://io.github.mkhalifa.miracast.state");
@@ -1536,7 +1537,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (gameDay != null) gameDay.shutdown();
         widgetIo.shutdownNow();
         liveIo.shutdownNow();
-        if (castObserving) getContentResolver().unregisterContentObserver(castObserver);
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         wallpaperPlayer.close();
@@ -3828,18 +3828,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Shows the Cast button only while the receiver is installed, and tints its icon while the receiver is on. */
     private void updateCast() {
         boolean show = castEnabled && castInstalled();
+        if (!show && btnCast.hasFocus()) (btnInputs.getVisibility() == View.VISIBLE ? btnInputs : findViewById(R.id.btnSettings)).requestFocus();
         btnCast.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (!show) return;
+        if (!show || !started) return;
         if (castReading) {
             castReadAgain = true;
             return;
         }
         castReading = true;
+        int gen = ++castReadGen;
+        CancellationSignal cancel = new CancellationSignal();
+        // A read that ignores the cancel is dropped here, so the pill reads again.
+        Runnable timeout = () -> {
+            cancel.cancel();
+            if (gen != castReadGen) return;
+            castReadGen++;
+            endCastRead();
+        };
+        handler.postDelayed(timeout, CAST_QUERY_TIMEOUT_MS);
         try {
             liveIo.execute(() -> {
-                CancellationSignal cancel = new CancellationSignal();
-                Runnable timeout = cancel::cancel;
-                handler.postDelayed(timeout, CAST_QUERY_TIMEOUT_MS);
                 boolean on = false;
                 try (Cursor c = getContentResolver().query(CAST_STATE, new String[]{"on"}, null, null, null, cancel)) {
                     if (c == null) {
@@ -3854,18 +3862,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
                 ColorStateList tint = on ? castOnTint : castPlainTint;
                 handler.post(() -> {
-                    castReading = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (btnCast.getCompoundDrawableTintList() != tint) btnCast.setCompoundDrawableTintList(tint);
-                    if (castReadAgain) {
-                        castReadAgain = false;
-                        updateCast();
-                    }
+                    if (gen != castReadGen) return;
+                    if (!isFinishing() && !isDestroyed() && btnCast.getCompoundDrawableTintList() != tint) btnCast.setCompoundDrawableTintList(tint);
+                    endCastRead();
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            handler.removeCallbacks(timeout);
             castReading = false;
         }
+    }
+
+    private void endCastRead() {
+        castReading = false;
+        if (!castReadAgain) return;
+        castReadAgain = false;
+        if (started && !isFinishing() && !isDestroyed()) updateCast();
     }
 
     private void startCast() {
