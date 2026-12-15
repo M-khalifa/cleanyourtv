@@ -140,10 +140,17 @@ final class Images {
                     o.write(buf, 0, n);
                 }
             }
-            done = usable.test(part) && part.renameTo(new File(dir, name));
+            done = commit(part, new File(dir, name), usable);
             return done;
         } finally {
             if (!done) part.delete();
         }
+    }
+
+    /** Renames {@code part} over {@code target} if usable; otherwise deletes {@code part} and leaves {@code target} alone. */
+    static boolean commit(File part, File target, Predicate<File> usable) {
+        boolean done = usable.test(part) && part.renameTo(target);
+        if (!done) part.delete();
+        return done;
     }
 }
